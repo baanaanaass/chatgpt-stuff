@@ -27,7 +27,7 @@ button{border:0;border-radius:10px;padding:10px 14px;font-weight:650;cursor:poin
 .navhint{justify-self:start}
 @media(max-width:800px){.workspace{grid-template-columns:1fr}.mapwrap{position:static}.mapgrid{grid-template-columns:repeat(auto-fill,minmax(37px,1fr));max-height:230px;min-height:0}.navrow{grid-template-columns:1fr auto}.navhint{grid-column:1/-1;justify-self:center}.navrow .position{text-align:left}}
 @media(max-width:520px){.navrow{grid-template-columns:1fr}.navrow .position{text-align:center}.navrow .navgroup{justify-content:stretch}.navhint{grid-column:auto}}
-.question-images{margin:18px 0;display:grid;gap:12px}.question-image-card{margin:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff}.question-image-card img{display:block;max-width:100%;height:auto;max-height:520px;object-fit:contain;margin:0 auto;border-radius:6px}.question-image-card figcaption{margin-top:7px;color:var(--muted);font-size:12px;text-align:center}</style>
+.question-images{margin:18px 0;display:grid;gap:12px}.question-image-card{margin:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff}.question-image-card img{display:block;max-width:100%;height:auto;max-height:520px;object-fit:contain;margin:0 auto;border-radius:6px}.question-image-card figcaption{margin-top:7px;color:var(--muted);font-size:12px;text-align:center}.savebar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 2px 14px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:#fff}.savebar #saveStatus{font-size:12px;color:var(--muted)}.savebar #saveStatus.error{color:var(--red)}.saveactions{display:flex;gap:7px;flex-wrap:wrap}.saveactions button{font-size:12px;padding:7px 10px}@media(max-width:560px){.savebar{align-items:flex-start}.saveactions{width:100%}.saveactions button{flex:1}}</style>
 </head>
 <body>
 <header><div class="wrap"><h1>Grade 10 C++ — One Question at a Time</h1><p>Each question opens in its own workspace. Submit to check your answer, read the explanation, then move anywhere in the question bank.</p><div class="meta"><span class="pill">270 questions</span><span class="pill">330 possible points</span><span class="pill">Offline HTML</span></div></div></header>
@@ -48,6 +48,14 @@ button{border:0;border-radius:10px;padding:10px 14px;font-weight:650;cursor:poin
     <div class="progressline"><div id="progressbar"></div></div>
     <div class="stats"><span id="progressText">0 / 270 submitted</span><span id="scoreText">0 / 330 points</span></div>
   </section>
+  <div class="savebar" aria-label="Progress backup controls">
+    <span id="saveStatus" role="status" aria-live="polite">Progress saving is enabled on this browser.</span>
+    <div class="saveactions">
+      <button type="button" class="ghost" id="exportProgress">Download progress backup</button>
+      <button type="button" class="ghost" id="importProgress">Restore progress backup</button>
+      <input type="file" id="progressFile" accept=".json,application/json" hidden>
+    </div>
+  </div>
   <div class="workspace">
     <section class="mapwrap" id="mapwrap" aria-label="Question map">
       <div class="maphead"><strong>Question map</strong><span class="shortcut">Green = correct · Red = incorrect · Amber = partly correct</span></div>
@@ -71,6 +79,51 @@ let currentIndex=0;
 let visibleIndices=QUESTIONS.map((_,i)=>i);
 let mapOpen=true;
 const $=id=>document.getElementById(id);
+
+const STORAGE_KEY="grade10-informatics-progress-v1";
+const VALID_QUESTION_IDS=new Set(QUESTIONS.map(q=>q.id));
+function setSaveStatus(message,isError=false){
+ const el=$("saveStatus");if(!el)return;el.textContent=message;el.classList.toggle("error",!!isError);
+}
+function progressPayload(){
+ return {version:1,savedAt:new Date().toISOString(),currentIndex,answers:Object.fromEntries(Object.entries(answers))};
+}
+function saveProgress(){
+ try{localStorage.setItem(STORAGE_KEY,JSON.stringify(progressPayload()));setSaveStatus("Saved automatically in this browser · "+new Date().toLocaleTimeString());return true;}
+ catch(error){setSaveStatus("Browser storage is unavailable. Download a backup to keep your progress.",true);return false;}
+}
+function applyProgressPayload(data){
+ if(!data||data.version!==1||!data.answers||typeof data.answers!=="object"||Array.isArray(data.answers))throw new Error("This is not a supported Informatics quiz backup.");
+ for(const id of Object.keys(data.answers)){if(!VALID_QUESTION_IDS.has(id))continue;const value=data.answers[id];if(value&&typeof value==="object"&&!Array.isArray(value))answers[id]=value;}
+ const index=Number(data.currentIndex);if(Number.isInteger(index)&&index>=0&&index<QUESTIONS.length)currentIndex=index;
+}
+function loadProgress(){
+ try{
+  const raw=localStorage.getItem(STORAGE_KEY);
+  if(!raw){setSaveStatus("Auto-save is on. Your progress will be restored on this browser.");return;}
+  const data=JSON.parse(raw);applyProgressPayload(data);
+  setSaveStatus("Progress restored · Last saved "+(data.savedAt?new Date(data.savedAt).toLocaleString():"previous session"));
+ }catch(error){setSaveStatus("Could not restore saved progress. Use a JSON backup if available.",true);}
+}
+function exportProgress(){
+ const blob=new Blob([JSON.stringify(progressPayload(),null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;
+ a.download="informatics-quiz-progress-"+new Date().toISOString().slice(0,10)+".json";
+ document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ setSaveStatus("Progress backup downloaded.");
+}
+async function importProgress(file){
+ if(!file)return;
+ try{
+  const data=JSON.parse(await file.text());applyProgressPayload(data);
+  $("search").value="";$("topic").value="";$("source").value="";$("answerStatus").value="all";
+  visibleIndices=QUESTIONS.map((_,i)=>i);saveProgress();renderQuestion();
+  setSaveStatus("Progress backup restored successfully.");
+ }catch(error){setSaveStatus(error.message||"Could not read that progress backup.",true);}
+ finally{$("progressFile").value="";}
+}
+loadProgress();
+
 const totalPoints=QUESTIONS.reduce((n,q)=>n+(q.points||1),0);
 const topics=[...new Set(QUESTIONS.map(q=>q.section))];
 const sources=[...new Set(QUESTIONS.map(q=>q.source))];
@@ -159,7 +212,7 @@ function renderQuestion(){
   const status=done?`<span class="tag status ${ev.correct?'right':ev.earned?'partial':'wrong'}">${ev.correct?'Correct':ev.earned?'Partly correct':'Incorrect'}</span>`:'';
   const body=trimBody(q);let html=`<article class="room"><div class="roomtop"><div><div class="roomnumber">QUESTION ${currentIndex+1} · ${esc(q.id)}</div><div class="position">${esc(q.source)}</div></div><div class="tags"><span class="tag">${esc(q.section.replace(/^Mục\s+\d+\.\s*/,''))}</span><span class="tag">${typeLabel}</span>${status}</div></div>`;
   html+=`<h2 class="question">${esc(q.prompt)}</h2>`;
-  if(body.length)html+=`<pre class="sourcebody">${esc(body.join('\n'))}</pre>`;if(body.length)html+=`<pre class="sourcebody">${esc(body.join('\n'))}</pre>`;
+  if(body.length)html+=`<pre class="sourcebody">${esc(body.join('\n'))}</pre>`;
   const linkedImages=QUESTION_IMAGES[q.id]||[];
   if(linkedImages.length)html+='<section class="question-images" aria-label="Original source images">'+linkedImages.map((src,i)=>'<figure class="question-image-card"><img src="'+src+'" alt="Original figure '+(i+1)+' from the Informatics source document"><figcaption>Original figure '+(i+1)+' from the source Word document</figcaption></figure>').join('')+'</section>';
   if(q.kind==='mcq'){
@@ -181,17 +234,17 @@ function renderQuestion(){
   $('questionRoom').innerHTML=html;
   if(!done){
     $('submitAnswer').addEventListener('click',submitCurrent);
-    const short=$('shortAnswer');if(short)short.addEventListener('input',()=>{a.value=short.value});
+    const short=$('shortAnswer');if(short)short.addEventListener('input',()=>{a.value=short.value;saveProgress()});
     document.querySelectorAll(`#questionRoom input[type="radio"]`).forEach(input=>input.addEventListener('change',()=>{
-      if(q.kind==='tf'){const key=input.name.slice(q.id.length+1);a[key]=input.value}else a.value=input.value;
+      if(q.kind==='tf'){const key=input.name.slice(q.id.length+1);a[key]=input.value}else a.value=input.value;saveProgress();
     }));
-  }else $('editAnswer').addEventListener('click',()=>{a.submitted=false;renderQuestion();focusAnswer()});
+  }else $('editAnswer').addEventListener('click',()=>{a.submitted=false;saveProgress();renderQuestion();focusAnswer()});
   updateProgress();if(mapOpen)renderMap();focusAnswer();
 }
 function submitCurrent(){
   const q=currentQuestion(),a=getAnswer(q),msg=$('formMessage');
   if(!isComplete(q,a)){msg.textContent=q.kind==='tf'?'Choose True or False for every statement before submitting.':'Enter or select an answer before submitting.';return}
-  a.submitted=true;a.result=evaluate(q,a);
+  a.submitted=true;a.result=evaluate(q,a);saveProgress();
   if($('answerStatus').value==='all')renderQuestion();else applyFilters();
 }
 function focusAnswer(){
@@ -206,7 +259,7 @@ function focusAnswer(){
     }
   }));
 }
-function goTo(index){if(index<0||index>=QUESTIONS.length)return;currentIndex=index;renderQuestion();if(mapOpen)renderMap()}
+function goTo(index){if(index<0||index>=QUESTIONS.length)return;currentIndex=index;saveProgress();renderQuestion();if(mapOpen)renderMap()}
 function applyFilters(){
   const term=normalize($('search').value),topic=$('topic').value,source=$('source').value,status=$('answerStatus').value;
   visibleIndices=QUESTIONS.map((q,i)=>({q,i})).filter(({q})=>{
@@ -226,7 +279,11 @@ $('previous').addEventListener('click',()=>{const p=currentVisiblePosition();if(
 $('next').addEventListener('click',()=>{const p=currentVisiblePosition();if(p>=0&&p<visibleIndices.length-1)goTo(visibleIndices[p+1])});
 $('search').addEventListener('input',applyFilters);$('topic').addEventListener('change',applyFilters);$('source').addEventListener('change',applyFilters);$('answerStatus').addEventListener('change',applyFilters);
 function jump(){const n=Number($('jumpNumber').value);if(!Number.isInteger(n)||n<1||n>QUESTIONS.length){$('jumpNumber').setCustomValidity(`Enter a number from 1 to ${QUESTIONS.length}.`);$('jumpNumber').reportValidity();return}$('jumpNumber').setCustomValidity('');$('search').value='';$('topic').value='';$('source').value='';$('answerStatus').value='all';visibleIndices=QUESTIONS.map((_,i)=>i);goTo(n-1);}
-$('jumpGo').addEventListener('click',jump);$('jumpNumber').addEventListener('keydown',e=>{if(e.key==='Enter')jump()});
+$('jumpGo').addEventListener('click',jump);
+$("exportProgress").addEventListener("click",exportProgress);
+$("importProgress").addEventListener("click",()=>$("progressFile").click());
+$("progressFile").addEventListener("change",event=>importProgress(event.target.files&&event.target.files[0]));
+window.addEventListener("beforeunload",saveProgress);$('jumpNumber').addEventListener('keydown',e=>{if(e.key==='Enter')jump()});
 document.addEventListener('keydown',e=>{
   const modifier=e.ctrlKey||e.metaKey;
   if(modifier&&e.key==='Enter'){
